@@ -49,6 +49,7 @@
         droppedVoices: 0,
         stolenVoices: 0,
         totalEvents: 0,
+        lastSplitMs: 0,
         hasStereoPanner: false,
         hasPanner: false,
         midnightTimers: []
@@ -655,6 +656,15 @@
                     sizzle: 0.06, sizzleFreq: 3400, sizzleDur: 0.8,
                     rev: 0.70, echo: 0.34, delayBase: 0.04
                 };
+            case 'crossettesplit':
+            case 'split':
+                return {
+                    subF0: 0, subF1: 0, subGain: 0, subDur: 0,
+                    noise: 'white', lp0: 2600, lp1: 680, blastGain: 0.44, blastDur: 0.28,
+                    crackGain: 0.72, crackFreq: 1850, crackType: 'bandpass', crackQ: 1.0, crackDur: 0.024,
+                    sizzle: 0, rev: 0.40, echo: 0.14, delayBase: 0.02,
+                    isGround: true, shortCrack: true, priority: 0, throttleMs: 90
+                };
             case 'palm':
                 return {
                     subF0: 62, subF1: 26, subGain: 0.88, subDur: 0.56,
@@ -868,6 +878,16 @@
         var typeKey = normalizeType(ev && ev.type);
         var p = getBurstProfile(typeKey);
 
+        /* Throttle rapid secondary split cracks so they never spam the voice pool */
+        if (p.throttleMs > 0) {
+            var nowMs = Date.now();
+            if (nowMs - state.lastSplitMs < p.throttleMs) {
+                state.droppedVoices++;
+                return;
+            }
+            state.lastSplitMs = nowMs;
+        }
+
         /* Distance delay <= 0.30s per TV sync rule (ground effects stay tighter) */
         var distDelay = p.isGround
             ? clamp(p.delayBase + rand(0, 0.04), 0.015, 0.08)
@@ -885,7 +905,7 @@
         var filtMul = rand(0.86, 1.16) * airDarken;
 
         var targetBlastDur;
-        if (p.isGround || typeKey === 'salute' || typeKey === 'flash' || typeKey === 'thunder' || typeKey === 'titanium') {
+        if (p.shortCrack || p.isGround || typeKey === 'salute' || typeKey === 'flash' || typeKey === 'thunder' || typeKey === 'titanium') {
             targetBlastDur = p.blastDur * rand(0.88, 1.14);
         } else if (isSmall) {
             targetBlastDur = rand(1.0, 1.5);
@@ -894,7 +914,7 @@
         } else {
             targetBlastDur = clamp(p.blastDur * (0.86 + 0.18 * size) * rand(0.90, 1.12), 1.5, 2.55);
         }
-        var blastDur = clamp(targetBlastDur, 0.65, 3.5);
+        var blastDur = clamp(targetBlastDur, p.shortCrack ? 0.18 : 0.65, 3.5);
         var sizzleDur = p.sizzle > 0 ? clamp(p.sizzleDur * rand(0.88, 1.14), 0.4, 2.8) : 0;
         var totalDur = distDelay + Math.max(blastDur, sizzleDur) + 0.06;
 
@@ -903,7 +923,9 @@
 
         var priority = typeof forcedPriority === 'number'
             ? forcedPriority
-            : (size >= 1.35 || typeKey === 'salute' ? 3 : (size < 0.78 ? 1 : 2));
+            : (typeof p.priority === 'number'
+                ? p.priority
+                : (size >= 1.35 || typeKey === 'salute' ? 3 : (size < 0.78 ? 1 : 2)));
 
         var voice = allocateVoice(ctx, priority, x, totalDur);
         if (!voice) {
@@ -917,27 +939,29 @@
         connectVoiceOutput(ctx, voice, out, 0.88, revAmt, p.echo);
 
         /* 1. Deep sub thump (<100Hz kept CENTERED for tight TV/soundbar punch) */
-        var subOsc = ctx.createOscillator();
-        var subGain = ctx.createGain();
-        var subDur = clamp(p.subDur * (isSmall ? 0.76 : (isLarge ? 1.16 : 0.96)), 0.18, 0.95);
-        var f0 = clamp((isSmall ? 66 : (isLarge ? 55 : p.subF0)) * pitchMul, 38, 108);
-        var f1 = clamp((isSmall ? 35 : (isLarge ? 25 : p.subF1)) * pitchMul, 20, 48);
-        var subAtk = isLarge ? 0.012 : 0.006;
+        if (p.subGain > 0) {
+            var subOsc = ctx.createOscillator();
+            var subGain = ctx.createGain();
+            var subDur = clamp(p.subDur * (isSmall ? 0.76 : (isLarge ? 1.16 : 0.96)), 0.18, 0.95);
+            var f0 = clamp((isSmall ? 66 : (isLarge ? 55 : p.subF0)) * pitchMul, 38, 108);
+            var f1 = clamp((isSmall ? 35 : (isLarge ? 25 : p.subF1)) * pitchMul, 20, 48);
+            var subAtk = isLarge ? 0.012 : 0.006;
 
-        subOsc.type = 'sine';
-        subOsc.frequency.setValueAtTime(f0, t0);
-        subOsc.frequency.exponentialRampToValueAtTime(f1, t0 + subDur * 0.72);
+            subOsc.type = 'sine';
+            subOsc.frequency.setValueAtTime(f0, t0);
+            subOsc.frequency.exponentialRampToValueAtTime(f1, t0 + subDur * 0.72);
 
-        subGain.gain.setValueAtTime(0.0001, t0);
-        subGain.gain.linearRampToValueAtTime(p.subGain * sizeGain * 0.82, t0 + subAtk);
-        subGain.gain.exponentialRampToValueAtTime(0.0001, t0 + subDur);
+            subGain.gain.setValueAtTime(0.0001, t0);
+            subGain.gain.linearRampToValueAtTime(p.subGain * sizeGain * 0.82, t0 + subAtk);
+            subGain.gain.exponentialRampToValueAtTime(0.0001, t0 + subDur);
 
-        subOsc.connect(subGain);
-        subGain.connect(state.dryBus || out);
-        voice.nodes.push(subOsc, subGain);
-        voice.stops.push(subOsc);
-        subOsc.start(t0);
-        subOsc.stop(t0 + subDur + 0.04);
+            subOsc.connect(subGain);
+            subGain.connect(state.dryBus || out);
+            voice.nodes.push(subOsc, subGain);
+            voice.stops.push(subOsc);
+            subOsc.start(t0);
+            subOsc.stop(t0 + subDur + 0.04);
+        }
 
         /* 2. Low-passed noise blast with size-scaled cutoff & long rolling decay */
         var bBuf = pickNoiseBuffer(p.noise);

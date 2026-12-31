@@ -331,6 +331,7 @@
   var crkX = new Float32Array(MAX_SPARK_EVENTS);
   var crkN = new Uint16Array(MAX_SPARK_EVENTS);
   var nextCrackleEmit = 0; // rate-limit crackle audio events so ambient mines don't spam audio
+  var nextCrossetteSplitEmit = 0; // emit at most 1 burst event per crossette shell split wave
 
   // ---------------------------------------------------------------------------
   // Utility Helpers
@@ -1897,7 +1898,10 @@
         pFlags[i] = fl & ~F_CROSSETTE;
         pAge[i] = life;
         spawnFlash(cx, cy, 48, 0.16, 0.40, ch);
-        emit('burst', { x: clamp(cx / vw, 0, 1), y: clamp(cy / VH, 0, 1), type: 'crossette_split', size: 0.52 });
+        if (simTime >= nextCrossetteSplitEmit) {
+          nextCrossetteSplitEmit = simTime + 0.55;
+          emit('burst', { x: clamp(cx / vw, 0, 1), y: clamp(cy / VH, 0, 1), type: 'crossette_split', size: 0.52 });
+        }
         addCrackleEvent(cx / vw, 4);
         var baseA = rand(0, 1.5708);
         for (var s = 0; s < 4; s++) {
@@ -2471,6 +2475,7 @@
       nCount = 0;
       crkCount = 0;
       nextCrackleEmit = 0;
+      nextCrossetteSplitEmit = 0;
       horizonGlowAlpha = 0;
       finaleActive = false;
       for (var i = 0; i < MAX_DELAYED; i++) dActive[i] = 0;
