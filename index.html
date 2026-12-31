@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#060914"><title>มายพลุ · พลุริมแม่น้ำ</title>
-<link rel="icon" href="data:,"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css?v=2570a"></head>
+<link rel="icon" href="data:,"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css?v=2570b"></head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
  <symbol id="logo" viewBox="0 0 44 44"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M22 39Q22 4 3 17M22 39Q22 2 40 17M22 39Q16 19 2 28M22 39Q27 19 42 28M22 39V9M11 8l-2-3m24 3 2-3M22 4V2M5 21l-2 1m36-1 2 1"/></g></symbol>
@@ -22,16 +22,23 @@
  </section>
  <div id="count" aria-live="polite"></div>
  <div id="bloom"></div>
- <div id="greeting">สวัสดีปีใหม่ <span>2570</span></div>
  <div id="notice"></div>
 </main>
 <main id="phone" hidden>
- <header><div class="brand"><svg><use href="#logo"/></svg>มายพลุ</div><span id="online">กำลังจับคู่</span></header>
+ <header><div class="brand"><svg><use href="#logo"/></svg>มายพลุ</div><span id="online">กำลังจับคู่</span><button id="invite" aria-haspopup="dialog">เชิญมือถือ</button></header>
+ <dialog id="invitePanel" aria-labelledby="inviteTitle">
+  <h2 id="inviteTitle">สแกนเพื่อเล่นด้วยกัน</h2>
+  <div id="inviteQR"></div>
+  <p>ทุกเครื่องที่สแกนจะควบคุมจอได้<br>รีเฟรชทีวีเพื่อยกเลิกรีโมตทั้งหมด</p>
+  <button id="closeInvite">ปิด</button>
+ </dialog>
  <p id="info" role="status">กำลังเชื่อมต่อกับทีวี</p>
  <div id="controls">
  <div class="line"><h2>จุดพลุ</h2><span id="mode">พร้อมเล่น</span></div>
  <button id="pad" aria-label="แตะเพื่อยิงพลุตามตำแหน่ง"><span>แตะเพื่อยิงพลุ</span><svg id="horizon" viewBox="0 0 360 50" preserveAspectRatio="none"></svg></button>
  <div id="kinds"></div>
+ <form id="sendWords"><input id="words" maxlength="32" placeholder="พิมพ์ข้อความแล้วยิงพลุ" aria-label="ข้อความพลุ ไม่เกิน 32 ตัวอักษร" autocomplete="off" required><button type="submit">ยิงข้อความ</button></form>
+ <div id="receipt" role="status"></div>
  <h2>เลือกโชว์</h2>
  <div class="switches"><button id="auto"><svg><use href="#play"/></svg><span>เล่นอัตโนมัติ</span></button><button id="timerBtn"><svg><use href="#timer"/></svg><span>นับถอยหลัง 20 วิ</span></button></div>
  <button id="finale"><svg><use href="#logo"/></svg><span>พลุชุดใหญ่</span></button>
@@ -40,10 +47,11 @@
  <p id="soundNote">กด OK ที่ทีวีหนึ่งครั้งเพื่อเปิดเสียง</p>
  </div>
 </main>
-<script src="mqtt.js?v=2570a"></script>
-<script src="qr.js?v=2570a"></script>
-<script src="gpu.js?v=2570a"></script>
-<script src="art.js?v=2570a"></script>
-<script src="sound.js?v=2570a"></script>
-<script src="channel.js?v=2570a"></script>
-<script src="app.js?v=2570a"></script></body></html>
+<script src="mqtt.js?v=2570b"></script>
+<script src="qr.js?v=2570b"></script>
+<script src='formation.js?v=2570b'></script>
+<script src='gpu.js?v=2570b'></script>
+<script src="art.js?v=2570b"></script>
+<script src="sound.js?v=2570b"></script>
+<script src="channel.js?v=2570b"></script>
+<script src="app.js?v=2570b"></script></body></html>

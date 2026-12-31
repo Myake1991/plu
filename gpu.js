@@ -60,6 +60,7 @@ function gpuSky(){
    uniform vec4 shell;
    uniform vec4 sky;
    uniform float intensity;
+   uniform float mainShell;
    uniform mediump float line;
    varying vec4 color;
    void main(){
@@ -71,6 +72,8 @@ function gpuSky(){
     vec2 xy=shell.xy+r*motion.xy*vec2(1.,sky.x);
     xy+=vec2(.002/sky.x,.019+.015*sky.z)*age*age;
     float brightness=(1.-a*a*a*a)*(.79+.21*sin(t*(10.+detail.x)+detail.x));
+    vec2 center=abs(xy-vec2(.5,.39));
+    brightness*=1.-mainShell*.94*smoothstep(.65,1.55,shell.w)*(1.-smoothstep(.21,.29,center.x))*(1.-smoothstep(.18,.27,center.y));
     if(sky.w>0.){
      float u=clamp(1.+shell.w/sky.w-detail.y*.2,0.,1.);
      xy=mix(vec2(shell.x+motion.x,.805),shell.xy,1.-pow(1.-u,1.68));
@@ -93,6 +96,29 @@ function gpuSky(){
     gl_FragColor=vec4((color.rgb*glow+vec3(exp(-d*180.)*.5))*color.a,1.);
    }
   `)
+  const greeting=program(`
+   attribute vec4 point;
+   uniform vec2 resolution;
+   varying float power;
+   void main(){
+    vec2 uv=point.xy/resolution;
+    gl_Position=vec4(uv.x*2.-1.,1.-uv.y*2.,0.,1.);
+    gl_PointSize=max(4.,point.w);
+    power=point.z;
+   }
+  `,`
+   varying float power;
+   uniform vec3 shade;
+   void main(){
+    vec2 p=gl_PointCoord-.5;
+    float d=dot(p,p);
+    vec3 gold=shade;
+    float glint=max(0.,power-1.7)*exp(-min(p.x*p.x,p.y*p.y)*650.)*max(0.,1.-4.*d);
+    vec3 rgb=gold*(.45*exp(-d*19.)+exp(-d*76.))+vec3(1.,.92,.72)*exp(-d*188.);
+    gl_FragColor=vec4(power*rgb+glint*vec3(1.,.88,.59),1.);
+   }
+  `)
+  const points=gl.createBuffer()
   const bind=(loc,n,stride,offset)=>{
    gl.enableVertexAttribArray(loc)
    gl.vertexAttribPointer(loc,n,gl.FLOAT,false,stride,offset)
@@ -142,7 +168,7 @@ function gpuSky(){
    }
    active.set(q,buffer(a))
   }
-  function draw(shots,t){
+  function draw(shots,t,letters,words){
    gl.bindFramebuffer(gl.FRAMEBUFFER,target)
    paint(backdrop,-1)
    gl.useProgram(sparks.p);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE)
@@ -157,6 +183,7 @@ function gpuSky(){
     gl.uniform4f(u.shell,q.x,q.y,q.size*Math.min(canvas.height/canvas.width,.88),age)
     gl.uniform4f(u.sky,canvas.width/canvas.height,canvas.height*1.12,q.kind===2||q.kind===6?1:0,age<0?q.flight:0)
     gl.uniform1f(u.intensity,q.opacity*(q.kind===6?1.76:1.4))
+    gl.uniform1f(u.mainShell,q.kind===6?1:0)
     const setup=(stride,offset)=>{
      bind(attr.motion,4,stride,offset);bind(attr.tint,4,stride,offset+16);bind(attr.detail,2,stride,offset+32)
     }
@@ -167,6 +194,18 @@ function gpuSky(){
     gl.uniform1f(u.line,0);gl.drawArrays(gl.POINTS,0,age<0?32:q.stars.length)
    }
    for(const name in attr)gl.disableVertexAttribArray(attr[name])
+   for(const cloud of [letters,words]){
+    if(!cloud)continue
+    gl.useProgram(greeting.p)
+    gl.bindBuffer(gl.ARRAY_BUFFER,points)
+    gl.bufferData(gl.ARRAY_BUFFER,cloud,gl.DYNAMIC_DRAW)
+    bind(greeting.attr.point,4,0,0)
+    if(cloud===words)gl.uniform3f(greeting.uniform.shade,.16,.73,1.)
+    else gl.uniform3f(greeting.uniform.shade,1.,.56,.13)
+    gl.uniform2f(greeting.uniform.resolution,canvas.width,canvas.height)
+    gl.drawArrays(gl.POINTS,0,cloud.length/4)
+    gl.disableVertexAttribArray(greeting.attr.point)
+   }
    gl.disable(gl.SCISSOR_TEST);gl.disable(gl.BLEND);gl.bindFramebuffer(gl.FRAMEBUFFER,null)
    paint(scene,t%10000)
   }

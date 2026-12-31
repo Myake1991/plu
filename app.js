@@ -3,19 +3,45 @@ function label(node,s){
  if(node.textContent===s)return
  node.textContent=s;node.classList.remove('change');void node.offsetWidth;node.classList.add('change')
 }
+function showQR(node,secret){
+ const qr=qrcode(0,'M')
+ qr.addData(location.origin+location.pathname+'#'+secret);qr.make()
+ node.innerHTML=qr.createImgTag(8,32,'สแกนเพื่อจับคู่')
+}
+function cleanWords(value){
+ return typeof value==='string'?value.normalize('NFC').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,32):''
+}
 function television(){
  const tv=$('tv');tv.hidden=false
  const audio=effects(),stage=theater($('view'),audio),shot=stage.schedule
+ const music=new Audio()
+ music.preload='none'
+ music.src='show.mp3'
+ music.volume=audio.volume*.44
+ let musicWanted=false,fade=1
+ function playMusic(){
+  if(!paired||!musicWanted||!music.paused)return
+  const start=music.play()
+  if(start)start.catch(err=>{if(err.name==='NotAllowedError')note('กด OK ที่ทีวีเพื่อเปิดเพลงและเสียงพลุ',8000)})
+ }
+ function setFade(factor){
+  if(fade===factor)return
+  fade=factor
+  music.volume=audio.volume*.44*fade
+ }
+ music.onended=()=>{musicWanted=false}
+ music.onerror=()=>note('เปิดเพลงไม่ได้ โปรดตรวจสอบอินเทอร์เน็ต')
  const now=()=>performance.now()/1000
  let mode='idle',since=now(),paired=false,waiting=true,enabled=false,pattern=0,next=0,toastTimer
- let burstAt=Infinity
+ let burstAt=Infinity,wordStart=-Infinity,wordCloud=null
+ const messages=[]
  const rand=n=>Math.floor(Math.random()*n)
  function note(msg,ms=3600){
   clearTimeout(toastTimer);$('notice').textContent=msg;$('notice').classList.add('show')
   toastTimer=setTimeout(()=>$('notice').classList.remove('show'),ms)
  }
  function wake(){
-  audio.enable();enabled=true
+  audio.enable();enabled=true;playMusic()
   if(!document.fullscreenElement){
    const f=document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen
    if(f){try{const p=f.call(document.documentElement);if(p&&p.catch)p.catch(()=>{})}catch(e){}}
@@ -49,30 +75,43 @@ function television(){
   const pair=(at,spread,height,r,k,c)=>{
    for(const side of [-1,1])shot(delay+at-1.1,.5+side*spread,height,r,k,c,1.1)
   }
-  pair(.72,.315,.415,.187,4,0)
-  pair(1.6,.405,.5,.128,2,0)
-  pair(3.9,.28,.31,.204,0,1)
-  pair(5.6,.385,.47,.16,3,3)
-  pair(7.7,.29,.37,.24,2,0)
-  for(let j=0;j<5;j++)pair(10.2+j*.34,.4-j*.048,.5-j*.071,.13,0,[5,2,3,4,1][j])
-  pair(13.4,.33,.44,.194,1,4)
-  pair(15.7,.265,.31,.223,5,3)
-  pair(17.8,.364,.41,.201,4,2)
-  pair(20.1,.276,.33,.22,3,1)
-  pair(22.4,.375,.425,.17,0,5)
-  pair(23.7,.22,.302,.212,1,3)
-  pair(24.75,.31,.345,.24,2,0)
-  pair(25.6,.395,.446,.158,2,0)
-  pair(26.63,.24,.46,.155,4,0)
+  // Alternate the upper crowns with low fans, leaving the formation clear.
+  const crowns=[
+   [.32,.34,.22,4,0],[.40,.48,.15,0,2],[.345,.24,.19,1,1],
+   [.365,.39,.19,3,3],[.32,.27,.218,2,0],[.399,.46,.134,0,4],
+   [.352,.24,.193,5,3],[.394,.4,.172,4,2],[.31,.23,.2,1,4],
+   [.364,.35,.205,3,1],[.388,.485,.15,0,5],[.31,.255,.221,2,0]
+  ]
+  for(let i=0;i<24;i++)pair(.62+i*1.18,...crowns[i%12])
+  for(let j=0;j<8;j++){
+   for(let i=0;i<4;i++){
+    const u=j%2?3-i:i
+    pair(1.18+j*3.7+i*.33,.09+u*.106,.65-u*.031,.07+u*.012,i%2?4:0,[0,5,1,3,4,2,1,0][j])
+   }
+  }
+  for(let wave=0;wave<4;wave++){
+   for(let j=-3;j<=3;j++){
+    const at=4.45+wave*7.1+(wave%2?3-j:j+3)*.23
+    shot(delay+at-1.32,.5+j*.079,.104+.007*j*j,.073,0,[0,1,3,0][wave],1.32)
+   }
+  }
+  pair(28.25,.395,.385,.16,4,2)
+  pair(28.84,.325,.29,.224,2,0)
+  pair(29.42,.22,.58,.127,2,0)
+  pair(30.02,.40,.47,.154,4,0)
  }
  function change(m){
   mode=m;since=now();next=0;pattern=0
   tv.classList.toggle('playing',m!=='idle')
   stage.clear()
+  setFade(1)
+  musicWanted=m!=='manual'&&m!=='idle'
+  if(musicWanted)playMusic()
+  else music.pause()
   burstAt=Infinity
   if(m==='count'||m==='newyear')celebration(m==='count'?20:4.65)
   if(m==='finale')finale()
-  if(m==='manual')note('พร้อมรับคำสั่งจากมือถือ')
+  if(m==='manual'){messages.length=0;wordCloud=null;note('พร้อมรับคำสั่งจากมือถือ')}
  }
  function start(){
   wake()
@@ -93,47 +132,55 @@ function television(){
   if(e.repeat)return
   if(mode==='idle'||!enabled)start()
   else if(!paired)change('idle')
-  else {audio.enable();note('ควบคุมการแสดงจากมือถือได้เลย')}
+  else {audio.enable();playMusic();note('ควบคุมการแสดงจากมือถือได้เลย')}
  })
  function process(event){
-  if(event.action==='volume')audio.set(event.level)
+  if(event.action==='volume'){audio.set(event.level);music.volume=event.level*.44*fade}
   else if(event.action==='fire'){
-   if(mode!=='manual')change('manual')
-   shot(0,.08+.84*event.x,.18+.4*event.y,.166+Math.random()*.085,event.kind,event.kind===2?0:rand(6),.86)
+   const x=.08+.84*event.x
+   const inShow=mode==='newyear'||mode==='count'||mode==='finale'
+   if(mode==='manual'&&!musicWanted){setFade(1);musicWanted=true;playMusic()}
+   shot(0,x,.18+.4*event.y,(inShow?.125:.166)+Math.random()*.085,event.kind,event.kind===2?0:rand(6),.86,true)
   }else change(event.action)
  }
  async function connect(){
   const invite=randomID()
-  const qr=qrcode(0,'M')
-  qr.addData(location.origin+location.pathname+'#'+invite);qr.make()
-  $('qr').innerHTML=qr.createImgTag(8,32,'สแกนเพื่อจับคู่')
-  let owner='',lastSeen=0,send,challenge=randomID(),previous=''
+  showQR($('qr'),invite)
+  let send,challenge=randomID(),previous=''
   function update(){
    if(!send||!paired)return
-   send({mode,sound:audio.sound,volume:audio.volume,challenge,ownerTag:owner.slice(0,12),
+   send({mode,sound:audio.sound&&(!musicWanted||!music.paused),volume:audio.volume,challenge,
     left:mode==='count'?Math.max(0,Math.ceil(20-now()+since)):0})
   }
   function handle(msg){
    if(msg.type==='join'&&/^[a-f0-9]{32}$/.test(msg.id)){
     if(!paired){
-     owner=msg.id;paired=true;waiting=false
+     paired=true;waiting=false
      $('qr').textContent=''
      if(mode==='idle')change('auto')
+     else {musicWanted=true;playMusic()}
      note(audio.sound?'เชื่อมต่อมือถือแล้ว':'เชื่อมต่อแล้ว · กด OK ที่ทีวีเพื่อเปิดเสียง',6500)
     }
-    if(msg.id===owner)lastSeen=now()
     update();return
    }
-   if(!owner||msg.id!==owner||!msg.challenge||![challenge,previous].includes(msg.challenge))return
+   if(!paired||!msg.challenge||![challenge,previous].includes(msg.challenge))return
+   if(msg.type==='cmd'&&msg.action==='words'){
+    const words=cleanWords(msg.words)
+    if(!words||!(/^[a-f0-9]{32}$/.test(msg.token)))return
+    const position=messages.length+(wordCloud?1:0)
+    if(position<10)messages.push(words)
+    send({receipt:msg.token,position})
+    return
+   }
    if(msg.type!=='cmd'||!['volume','fire','auto','manual','count','finale','newyear'].includes(msg.action))return
    const unit=n=>Number.isFinite(n)&&n>=0&&n<=1
    if(msg.action==='volume'&&!unit(msg.level))return
    if(msg.action==='fire'&&(!unit(msg.x)||!unit(msg.y)||!Number.isInteger(msg.kind)||msg.kind<0||msg.kind>5))return
-   lastSeen=now()
-   process(msg);update()
+   process(msg)
+   if(msg.action!=='fire')update()
   }
   send=await channel(invite,true,handle,update)
-  setInterval(()=>{previous=challenge;challenge=randomID();if(now()-lastSeen<10)update()},4000)
+  setInterval(()=>{previous=challenge;challenge=randomID();update()},3000)
   setInterval(()=>{if(mode==='count'&&paired)update()},650)
  }
  connect().catch(()=>label($('joinTitle'),'ไม่สามารถจับคู่ได้ กรุณาเปิดผ่าน HTTPS'))
@@ -172,19 +219,40 @@ function television(){
   $('count').classList.toggle('show',mode==='count')
   const age=t-burstAt
   $('bloom').classList.toggle('show',age>=0&&age<1.7)
-  $('greeting').classList.toggle('show',age>=0&&age<30)
-  if(age>=30.8){stage.clear();mode='manual';burstAt=Infinity}
+  if(age>30.8)setFade(Math.max(0,(33.6-age)/2.8))
+  if(age>=33.6){
+   stage.clear();mode='manual';burstAt=Infinity
+   musicWanted=false;music.pause()
+  }
   if(mode==='finale'&&elapsed>21)change('auto')
-  stage.render(t);requestAnimationFrame(frame)
+  if(wordCloud&&t-wordStart>7)wordCloud=null
+  if(!wordCloud&&messages.length){
+   wordCloud=makeMessage(messages.shift())
+   wordStart=t
+   wordCloud.center=age>=-7&&age<33?.135:.39
+   shot(0,.5,wordCloud.center,.134,4,1,.97,true)
+  }
+  stage.render(t,age,wordCloud,t-wordStart);requestAnimationFrame(frame)
  }
  frame()
 }
 function remote(invite){
  $('phone').hidden=false
 
- const key='myplu-device'
- let id=randomID()
- try{id=localStorage.getItem(key)||id;localStorage.setItem(key,id)}catch(e){}
+ const id=randomID()
+ const panel=$('invitePanel')
+ $('invite').onclick=()=>{
+  showQR($('inviteQR'),invite)
+  panel.showModal()
+  requestAnimationFrame(()=>requestAnimationFrame(()=>panel.classList.add('visible')))
+ }
+ function closePanel(){
+  panel.classList.remove('visible')
+  setTimeout(()=>{panel.close();$('inviteQR').textContent=''},230)
+ }
+ $('closeInvite').onclick=closePanel
+ panel.oncancel=e=>{e.preventDefault();closePanel()}
+ panel.onclick=e=>{if(e.target===panel)closePanel()}
  let kind=0,mode='',joined=false,live=false,drag=false,sent=0
  const names=['ช่อดาว','ดอกไม้','ม่านทอง','ดาวเสาร์','ระยิบ','วงซ้อน']
  const colors=['#ff9386','#72ceff','#ffcb78','#cc9aff','#6ce5be','#ff9667']
@@ -227,7 +295,23 @@ function remote(invite){
    $('volume').value=Math.round(r.volume*100);label($('value'),$('volume').value+'%')
   }
  }
- let channelSend,challenge,lastSeen=0,blocked=false
+ let channelSend,challenge,lastSeen=0,token,receiptTimer
+ function feedback(text,duration=3000){
+  clearTimeout(receiptTimer)
+  label($('receipt'),text)
+  receiptTimer=setTimeout(()=>label($('receipt'),''),duration)
+ }
+ $('sendWords').onsubmit=e=>{
+  e.preventDefault()
+  const words=cleanWords($('words').value)
+  if(!live||!words)return
+  if(token)return
+  token=randomID()
+  send('words',{words,token})
+  feedback('กำลังส่งข้อความ…')
+  clearTimeout(receiptTimer)
+  receiptTimer=setTimeout(()=>{token=null;feedback('ยังไม่ได้รับการยืนยันจากทีวี')},6500)
+ }
  let chain=Promise.resolve()
  function send(action,data={}){
   if(!live)return
@@ -247,24 +331,27 @@ function remote(invite){
  for(const [el,k] of [['auto','auto'],['timerBtn','count'],['finale','finale'],['newyear','newyear']])$(el).onclick=()=>send(mode===k?'manual':k)
  status(false,'กำลังเชื่อมต่อกับทีวี')
  function receive(r){
-  if(r.ownerTag!==id.slice(0,12)){
-   blocked=true;status(false,'จอนี้จับคู่กับมือถืออีกเครื่องแล้ว รีเฟรชทีวีเพื่อรับ QR ใหม่')
-   label($('online'),'จับคู่ไม่ได้');return
+  if(r.receipt){
+   if(r.receipt===token){
+    token=null
+    if(r.position<10)$('words').value=''
+    feedback(r.position>=10?'คิวเต็ม ลองใหม่อีกครั้ง':r.position?'เข้าคิวแล้ว · รอ '+r.position+' ข้อความ':'กำลังยิงข้อความบนทีวี')
+   }
+   return
   }
   challenge=r.challenge;lastSeen=Date.now();joined=true
   status(true,'');display(r)
  }
  function hello(){
-  if(channelSend&&!blocked)channelSend({type:'join',id})
+  if(channelSend)channelSend({type:'join',id})
  }
  channel(invite,false,receive,hello).then(fn=>{channelSend=fn;hello()})
  .catch(()=>status(false,'เปิดเว็บไซต์ผ่าน HTTPS แล้วสแกน QR อีกครั้ง'))
  const opened=Date.now()
  setInterval(()=>{
-  if(blocked)return
   const elapsed=Date.now()-(lastSeen||opened)
   if(elapsed>7500)status(false,'กำลังเชื่อมต่ออีกครั้ง หากรีเฟรชทีวีแล้ว ให้สแกน QR ใหม่')
-  if(!joined||elapsed>1800)hello()
+  if(!joined||elapsed>4600)hello()
  },1000)
 }
 const invite=location.hash.slice(1)

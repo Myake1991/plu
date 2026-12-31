@@ -71,6 +71,11 @@ function effects(){
   boom(x,r,k){
    if(!this.sound)return
    const t=ac.currentTime+.18+Math.abs(x-.5)*.26,v=Math.min(1.45,r*3.5)
+   if(r<.13){
+    wave(x,t,.32,v*.8,5200,320)
+    if(recording)wave(x,t,.82,v,1.15+Math.random()*.22,1,'recording')
+    return
+   }
    if(recording)wave(x,t,3.05,v*1.8,k===6?.78:.92+Math.random()*.2,1,'recording')
    wave(x,t,.78,v*.78,112,39,'tone');wave(x,t,.35,v*.84,5800,210)
    wave(x,t+.03,2.55,v*1.42,310,62);wave(1-x,t+.31,2.22,v*.59,620,100)

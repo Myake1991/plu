@@ -167,14 +167,15 @@ function theater(canvas,audio){
   }
  }
  let shots=[],queue=[]
- function schedule(delay,x,y,size,kind,color,flight=1.24){
-  queue.push({start:performance.now()/1000+delay,x,y,size,kind,color,flight})
+ function schedule(delay,x,y,size,kind,color,flight=1.24,extra=false){
+  if(extra&&queue.filter(q=>q.extra).length>=8)return
+  queue.push({start:performance.now()/1000+delay,x,y,size,kind,color,flight,extra})
  }
  function ignite(q,t){
   const {x,y,size,kind,color,flight}=q
   const p=palettes[color], stars=[], angle=range(0,Math.PI)
   const overlap=queue.filter(other=>Math.abs(other.start-q.start)<1.8).length+shots.filter(other=>q.start-other.start<2).length
-  const density=(reduced?.45:1)*(low?Math.min(.46,1.4/Math.max(1,overlap)):gpu?.79:1)*quality
+  const density=(reduced?.45:1)*(kind===6?(low?.45:.86):low?Math.min(.46,2/Math.max(1,overlap)):Math.min(gpu?.79:1,6/Math.max(1,overlap)))*quality
   function shell(n,r,palette,shape,delay=0){
    n=Math.max(12,Math.floor(n*density*(shape==='sphere'?1.42:1)))
    for(let i=0;i<n;i++){
@@ -199,7 +200,7 @@ function theater(canvas,audio){
     stars.push({vx,vy,delay:delay+random()*.052,life,c,s:star(c),r:range(.55,1.38),phase:range(0,20),tail:willow?1.9:range(.4,1.06)})
    }
   }
-  const n=180+size*970
+  const n=size<.13?110:180+size*970
   if(kind===0){shell(n,1,p,'sphere');shell(n*.52,.63,palettes[(color+1)%5],'sphere',.23);shell(100,.32,palettes[0],'sphere',.46)}
   if(kind===1){shell(n*.64,1,palettes[0],'ring');shell(n*.45,.94,palettes[0],'ring',.1);shell(n*1.35,.86,p,'flower',.17);shell(100,.31,palettes[3],'sphere',.26)}
   if(kind===2){shell(n*.75,1,palettes[0],'sphere');shell(n*.45,.65,palettes[0],'sphere',.25)}
@@ -213,8 +214,8 @@ function theater(canvas,audio){
    shell(n*.43,.6,palettes[3],'sphere',.69)
    shell(n*.54,.76,palettes[0],'ring',1.08)
   }
-  shots.push({...q,stars,dx:kind===6?.008:range(-.09,.09),boom:false,opacity:1})
-  if(t<q.start+.25)audio.launch(x,kind===6)
+  shots.push({...q,stars,dx:kind===6?.008:y<.18?(x<.5?-.45:.45):range(-.09,.09),boom:false,opacity:1})
+  if(t<q.start+.25&&size>=.13)audio.launch(x,kind===6)
  }
  function drawShot(q,t){
   let age=t-q.start-q.flight
@@ -231,7 +232,7 @@ function theater(canvas,audio){
    return
   }
   const willow=q.kind===2||q.kind===6
-  glow(x,y,star('#fff4d6'),30,Math.exp(-age*8)*3)
+  glow(x,y,star('#fff4d6'),30,Math.exp(-age*8)*3*q.opacity)
   const drag=willow?1.18:1.51, gravity=(willow?.034:.019)*S
   const drift=age*age*D*2
   const dpr=Math.max(.5,D)
@@ -241,7 +242,8 @@ function theater(canvas,audio){
    const u=b/a.life,rad=R*(1-Math.exp(-b*drag))
    const px=x+rad*a.vx+drift, py=y+rad*a.vy+gravity*b*b
    const twinkle=Math.sin(b*(10+a.phase)+a.phase)
-   const bright=q.opacity*1.48*(1-u**4)*(.85+.15*twinkle)*(u>.52&&twinkle<-.4?.5:1)
+   const focus=q.kind===6?1-.94*limit((age-.65)/.9)*limit((.29-Math.abs(px/W-.5))*13)*limit((.27-Math.abs(py/H-.39))*11):1
+   const bright=focus*q.opacity*1.48*(1-u**4)*(.85+.15*twinkle)*(u>.52&&twinkle<-.4?.5:1)
    const s=(5.5+a.r*6.5)*dpr*(1.16-.34*u)
    if(willow||u<.58){
     const prev=Math.max(0,b-(.105+.11*u)*a.tail)
@@ -299,7 +301,7 @@ function theater(canvas,audio){
    }
   }
  }
- function render(t){
+ function render(t,age,wordCloud,flight){
   const dt=t-last
   if(last&&dt>.045&&dt<1)slow+=dt>.08?2:1
   else slow=Math.max(0,slow-.35)
@@ -311,18 +313,42 @@ function theater(canvas,audio){
   }
   last=t
   queue=queue.filter(q=>{if(q.start>t)return true;if(t-q.start<2)ignite(q,t);return false})
-  shots=shots.filter(q=>t-q.start<q.flight+(q.kind===6?6.3:q.kind===2?5:3.7)&&q.opacity>0).slice(-18)
+  let extras=0
+  for(let i=shots.length-1;i>=0;i--)if(shots[i].extra&&++extras>8)shots.splice(i,1)
+  shots=shots.filter(q=>t-q.start<q.flight+(q.kind===6?6.3:q.kind===2?5:q.size<.13?3.3:3.7)&&q.opacity>0)
   for(const q of shots){
    const age=t-q.start-q.flight
    if(q.fade){q.opacity=limit(1-(t-q.fade)/.65);continue}
+   // Ease the background shells down while a guest's sparks occupy the same part of the sky.
+   const behind=wordCloud&&Math.abs(q.y-wordCloud.center)<q.size+.07&&Math.abs(q.x-.5)<.315
+   const target=behind&&!q.extra&&q.kind!==6 ? .14 : 1
+   q.opacity+=(target-q.opacity)*Math.min(1,dt*5)
    if(!q.boom&&age>=0){
     if(age<.35)audio.boom(q.x,q.size,q.kind)
     q.boom=true
    }
   }
-  if(gpu){gpu.draw(shots,t);return}
+  const letters=formation(age,W,H,reduced)
+  const words=messageSparks(wordCloud,flight,W,H,reduced)
+  if(gpu){gpu.draw(shots,t,letters,words);return}
   pixels.set(back)
   for(const q of shots)drawShot(q,t)
+  for(const cloud of [letters,words]){
+   if(!cloud)continue
+   const gold=star(cloud===words?'#54dfff':'#ffb338'),white=star('#fff3bd')
+   for(let i=0;i<cloud.length;i+=4){
+    const x=cloud[i],y=cloud[i+1],power=cloud[i+2],size=cloud[i+3]
+    const c=i%12?gold:white
+    glow(x,y,c,size,power)
+    if(power>1.8){
+     for(let j=1;j<=3;j++){
+      const v=(power-1.8)*.6/j
+      light(x-j,y,c.rgb,v);light(x+j,y,c.rgb,v)
+      light(x,y-j,c.rgb,v);light(x,y+j,c.rgb,v)
+     }
+    }
+   }
+  }
   if(!waterTime||t-waterTime>(low?1/15:1/24)){river(t);waterTime=t}
   ctx.putImageData(frame,0,0)
  }
