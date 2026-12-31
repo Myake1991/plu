@@ -170,6 +170,11 @@
   var toPx = 0.72;
   var adaptiveScale = 1.0;
   var budgetRatio = 1.0;
+  var fastGlowMode = false; // auto-engaged when CPU/Canvas2D struggles with per-particle drawImage
+  var probeFrames = 0;
+  var probeTime = 0;
+  var probeSlow = 0;
+  var probeDone = false;
   var initialized = false;
   var rafId = 0;
   var lastTime = 0;
@@ -241,10 +246,22 @@
   var pHue2 = new Uint8Array(MAX_PARTICLES);
   var pFlags = new Uint16Array(MAX_PARTICLES);
 
-  // Per-hue stroke batch indices (reused every frame, zero alloc)
+  // Per-hue stroke & fast-glow batch indices (reused every frame, zero alloc)
   var HUE_MAX_BATCH = 1200;
   var hueBatch = [];
   var hueBatchLen = new Int16Array(NUM_HUES);
+  var brightBatch = [];
+  var brightBatchLen = new Int16Array(NUM_HUES);
+  var dimBatch = [];
+  var dimBatchLen = new Int16Array(NUM_HUES);
+  var coreIdx = new Int16Array(MAX_PARTICLES);
+  var coreLen = 0;
+  // Per-frame cached screen coords/radii for zero-recompute fast-glow batching
+  var scrX = new Float32Array(MAX_PARTICLES);
+  var scrY = new Float32Array(MAX_PARTICLES);
+  var scrR = new Float32Array(MAX_PARTICLES);
+  var fillStyles = [];
+  var coreHex = '#ffffff';
 
   // ---------------------------------------------------------------------------
   // Preallocated Rocket Pool
@@ -313,6 +330,7 @@
   var crkCount = 0;
   var crkX = new Float32Array(MAX_SPARK_EVENTS);
   var crkN = new Uint16Array(MAX_SPARK_EVENTS);
+  var nextCrackleEmit = 0; // rate-limit crackle audio events so ambient mines don't spam audio
 
   // ---------------------------------------------------------------------------
   // Utility Helpers
@@ -345,8 +363,9 @@
   }
 
   function currentBudget() {
+    var floor = fastGlowMode ? 1100 : 1200;
     var base = Math.floor(MAX_PARTICLES * budgetRatio);
-    return base < 1600 ? 1600 : base;
+    return base < floor ? floor : base;
   }
 
   function resolveHue(hueInput) {
@@ -453,7 +472,10 @@
       flashSprites[i] = fc;
 
       strokeStyles[i] = 'rgba(' + p[2] + ',' + p[3] + ',' + p[4] + ',0.60)';
+      fillStyles[i] = p[1];
       hueBatch[i] = new Int16Array(HUE_MAX_BATCH);
+      brightBatch[i] = new Int16Array(HUE_MAX_BATCH);
+      dimBatch[i] = new Int16Array(HUE_MAX_BATCH);
     }
 
     coreSprite = document.createElement('canvas');
@@ -582,7 +604,8 @@
   }
 
   function spawnFlash(x, y, radius, life, alpha, hue) {
-    if (fCount >= MAX_FLASHES) return;
+    var maxF = fastGlowMode ? 10 : MAX_FLASHES;
+    if (fCount >= maxF) return;
     var i = fCount++;
     fX[i] = x;
     fY[i] = y;
@@ -594,7 +617,7 @@
   }
 
   function spawnSmoke(x, y, radius, life, alpha) {
-    if (sCount >= MAX_SMOKE) return;
+    if (fastGlowMode || sCount >= MAX_SMOKE) return;
     var i = sCount++;
     sX[i] = x;
     sY[i] = y;
@@ -626,8 +649,9 @@
   }
 
   function addCrackleEvent(xNorm, count) {
+    if (simTime < nextCrackleEmit) return;
     for (var i = 0; i < crkCount; i++) {
-      if (Math.abs(crkX[i] - xNorm) < 0.08) {
+      if (Math.abs(crkX[i] - xNorm) < 0.14) {
         crkN[i] += count;
         return;
       }
@@ -1153,7 +1177,8 @@
     for (var i = 0; i < n; i++) {
       var a = -1.5708 + rand(-0.34, 0.34);
       var sp = rand(650, 1420) * Math.pow(size, 0.35);
-      var fl = F_SPARK | (Math.random() < 0.35 ? F_CRACKLE : (Math.random() < 0.3 ? F_GLITTER : 0));
+      // Visual glitter/sparkle on mines without spamming audio crackle per dying ember
+      var fl = F_SPARK | (Math.random() < 0.40 ? F_GLITTER : 0);
       spawnParticle(x + rand(-14, 14), y, Math.cos(a) * sp, Math.sin(a) * sp, rand(1.1, 1.8), K_MINE, 1.10, rand(4.8, 7.2) * Math.pow(size, 0.4), 0.70, i % 3 === 0 ? h2 : h1, H_EMBER, fl);
     }
   }
@@ -1580,7 +1605,7 @@
     var sz = autoIntensity === 1 ? 0.96 : (autoIntensity === 2 ? 1.15 : 1.32);
 
     if (act === 0) {
-      // Opening Salute: 3-pt comet chase -> 3 Ti salutes + mines -> 2s breathe
+      // Opening Salute: 3-pt comet chase -> 3 Ti salutes + mines -> varied gold/white/silver showcase
       if (step === 0) {
         fireComet(0.22, -14, H_BROCADE, 1.1);
         scheduleAction(0.18, 1, 0.50, 0, 'comet_ang', 1.1, H_WHITE, H_WHITE, 64, 0);
@@ -1588,35 +1613,41 @@
         autoTimer = 1.1 * intScale;
       } else if (step === 1) {
         launchRocket('salute', { x: 0.25, size: sz * 1.15, targetY: 0.24 });
-        launchRocket('salute', { x: 0.50, size: sz * 1.30, targetY: 0.20 });
+        launchRocket('salute', { x: 0.50, size: sz * 1.30, targetY: 0.22 });
         launchRocket('salute', { x: 0.75, size: sz * 1.15, targetY: 0.24 });
         fireMine(0.22, H_BROCADE, 1.1);
         fireMine(0.78, H_BROCADE, 1.1);
-        autoTimer = 2.6 * intScale;
+        autoTimer = 2.4 * intScale;
       } else {
+        var openTypes = ['peony', 'ring', 'chrysanthemum', 'crossette', 'heart', 'strobe', 'willow', 'star', 'brocade', 'doublering'];
+        var ot = openTypes[step % openTypes.length];
         var ox = pick([0.22, 0.30]);
-        launchRocket(pick(['peony', 'chrysanthemum', 'brocade']), { x: ox, size: sz, hue: pick([H_KAMURO, H_WHITE]) });
+        launchRocket(ot, { x: ox, size: sz, hue: pick([H_KAMURO, H_WHITE, H_SILVER]) });
         if (autoIntensity >= 2) {
-          launchRocket(pick(['peony', 'chrysanthemum', 'brocade']), { x: 1 - ox, size: sz, hue: pick([H_KAMURO, H_WHITE]) });
+          launchRocket(ot === 'willow' ? 'brocade' : ot, { x: 1 - ox, size: sz, hue: pick([H_KAMURO, H_WHITE, H_BROCADE]) });
         }
-        autoTimer = rand(1.4, 1.9) * intScale;
+        autoTimer = rand(1.35, 1.85) * intScale;
       }
 
     } else if (act === 1) {
-      // Royal Chao Phraya (ICONSIAM): gold / lifted royal blue / cyan swept river arcs + pistil peonies & palms
+      // Royal Chao Phraya (ICONSIAM): gold / royal blue / cyan swept river arcs + rich accent shapes
       var a1Hues = [H_KAMURO, H_BLUE, H_CYAN];
-      if (step % 4 === 0) {
-        fireSweepMines(H_BROCADE, H_BLUE, 1.0, step % 8 === 0);
-        autoTimer = 1.7 * intScale;
-      } else if (step % 3 === 0) {
-        launchRocket('palm', { x: 0.50, size: sz * 1.25, hue: H_KAMURO, targetY: 0.22 });
-        autoTimer = 2.0 * intScale;
+      if (step % 5 === 0) {
+        fireSweepMines(H_BROCADE, H_BLUE, 1.0, step % 10 === 0);
+        autoTimer = 1.65 * intScale;
+      } else if (step % 5 === 2) {
+        launchRocket(pick(['palm', 'saturn', 'spiral', 'doublering']), { x: 0.50, size: sz * 1.22, hue: pick([H_KAMURO, H_CYAN]), targetY: 0.26 });
+        autoTimer = 1.95 * intScale;
+      } else if (step % 5 === 4) {
+        launchRocket(pick(['crossette', 'strobe', 'willow', 'ring']), { x: pick([0.32, 0.68]), size: sz * 1.12, hue: pick(a1Hues), targetY: 0.30 });
+        if (autoIntensity >= 2) launchRocket('peony', { x: 0.50, size: sz * 0.95, hue: H_BROCADE, targetY: 0.38 });
+        autoTimer = 1.65 * intScale;
       } else {
         var p1x = step % 2 === 0 ? 0.25 : 0.30;
         var hA1 = pick(a1Hues);
         launchRocket(pick(['peony', 'chrysanthemum']), { x: p1x, size: sz * 1.12, hue: hA1 });
         if (autoIntensity >= 2) launchRocket(pick(['peony', 'chrysanthemum']), { x: 1 - p1x, size: sz * 1.12, hue: hA1 });
-        autoTimer = rand(1.35, 1.95) * intScale;
+        autoTimer = rand(1.35, 1.9) * intScale;
       }
 
     } else if (act === 2) {
@@ -1840,7 +1871,7 @@
           for (var c = 0; c < cn; c++) {
             var ca = rand(0, 6.28318);
             var csp = rand(95, 220) * bs;
-            spawnParticle(bx, by, Math.cos(ca) * csp, Math.sin(ca) * csp, rand(0.55, 1.05), K_PEONY, 0.50, rand(4.0, 6.0) * bs, 0.38, bh1, H_WHITE, F_CRACKLE);
+            spawnParticle(bx, by, Math.cos(ca) * csp, Math.sin(ca) * csp, rand(0.55, 1.05), K_PEONY, 0.50, rand(4.0, 6.0) * bs, 0.38, bh1, H_WHITE, F_GLITTER);
           }
         } else {
           triggerBurst(bt, bx, by, bs, bh1, bh2, false);
@@ -1902,8 +1933,9 @@
         continue;
       }
 
-      // Exponential drag & gravity
-      var d = Math.exp(-pDrag[i] * dt);
+      // Fast accurate exponential drag approximation (<=0.2% error for x<=0.27)
+      var dxDrag = pDrag[i] * dt;
+      var d = dxDrag < 0.28 ? (1 - dxDrag + 0.5 * dxDrag * dxDrag) : Math.exp(-dxDrag);
       pVX[i] *= d;
       pVY[i] *= d;
       pVY[i] += GRAVITY * pGrav[i] * dt;
@@ -1922,7 +1954,10 @@
 
       var tail = pTail[i];
       if (tail > 0) {
-        var follow = clamp(1 - Math.exp(-dt * (22 - tail * 16.5)), 0.05, 0.85);
+        var txK = (22 - tail * 16.5) * dt;
+        var follow = txK < 0.45 ? txK : (1 - Math.exp(-txK));
+        if (follow < 0.05) follow = 0.05;
+        else if (follow > 0.85) follow = 0.85;
         pTX[i] += (xPrev - pTX[i]) * follow;
         pTY[i] += (yPrev - pTY[i]) * follow;
       }
@@ -2057,50 +2092,173 @@
       ctx.stroke();
     }
 
-    // Glow sprite heads
-    for (pi = 0; pi < pCount; pi++) {
-      var p = pAge[pi] / pLife[pi];
-      var pf = pFlags[pi];
-
-      var alpha;
-      if (p < 0.08) alpha = 0.75 + (p / 0.08) * 0.25;
-      else if (p < 0.66) alpha = 1.0 - (p - 0.08) * 0.24;
-      else alpha = Math.max(0, 1.0 - (p - 0.66) / 0.34) * 0.86;
-
-      // Distinct Slow Strobe (1.5-3.0 Hz, ~40% duty) vs Fast Glitter (6-14 Hz)
-      if ((pf & F_SLOW_STROBE) !== 0 && p > 0.14) {
-        var sw = Math.sin(pAge[pi] * 14.5 + pPhase[pi]); // ~2.3 Hz
-        if (sw < 0.28) continue; // crisp ON/OFF pulse (~40% duty)
-        alpha = Math.min(1, alpha * 1.28);
-      } else if ((pf & F_GLITTER) !== 0 && p > 0.12) {
-        var gw = Math.sin(pAge[pi] * 58 + pPhase[pi]); // ~9.2 Hz
-        if (gw < 0.05) continue;
-        if (gw > 0.65) alpha = Math.min(1, alpha * 1.22);
-      } else if (p > 0.60) {
-        alpha *= 0.70 + 0.30 * Math.sin(pAge[pi] * 30 + pPhase[pi]);
+    // Glow heads: fast batched 3-ring additive halos on weak CPUs, radial sprites otherwise
+    if (fastGlowMode) {
+      for (h = 0; h < NUM_HUES; h++) {
+        brightBatchLen[h] = 0;
+        dimBatchLen[h] = 0;
       }
-      if (alpha < 0.04) continue;
+      coreLen = 0;
 
-      var drawHue = pHue[pi];
-      if ((pf & F_COLOR_CHG) !== 0 && p > 0.44 && pHue2[pi] < NUM_HUES) {
-        drawHue = pHue2[pi];
-      } else if (p > 0.74 && (pf & F_EMBER_KEEP) !== 0) {
-        drawHue = H_EMBER;
+      for (pi = 0; pi < pCount; pi++) {
+        var fp2 = pAge[pi] / pLife[pi];
+        var fpf = pFlags[pi];
+
+        var falpha;
+        if (fp2 < 0.08) falpha = 0.75 + (fp2 / 0.08) * 0.25;
+        else if (fp2 < 0.66) falpha = 1.0 - (fp2 - 0.08) * 0.24;
+        else falpha = Math.max(0, 1.0 - (fp2 - 0.66) / 0.34) * 0.86;
+
+        if ((fpf & F_SLOW_STROBE) !== 0 && fp2 > 0.14) {
+          var fsw = Math.sin(pAge[pi] * 14.5 + pPhase[pi]);
+          if (fsw < 0.28) continue;
+          falpha = Math.min(1, falpha * 1.28);
+        } else if ((fpf & F_GLITTER) !== 0 && fp2 > 0.12) {
+          var fgw = Math.sin(pAge[pi] * 58 + pPhase[pi]);
+          if (fgw < 0.05) continue;
+          if (fgw > 0.65) falpha = Math.min(1, falpha * 1.22);
+        } else if (fp2 > 0.60) {
+          falpha *= 0.70 + 0.30 * Math.sin(pAge[pi] * 30 + pPhase[pi]);
+        }
+        if (falpha < 0.06) continue;
+
+        var fHueIdx = pHue[pi];
+        if ((fpf & F_COLOR_CHG) !== 0 && fp2 > 0.44 && pHue2[pi] < NUM_HUES) {
+          fHueIdx = pHue2[pi];
+        } else if (fp2 > 0.74 && (fpf & F_EMBER_KEEP) !== 0) {
+          fHueIdx = H_EMBER;
+        }
+
+        var fSz = (fpf & F_GLOW_BIG) ? 1.38 : 1.0;
+        var fRad = pSize[pi] * fSz * (1.0 - fp2 * 0.32) * toPx;
+        if (fRad < 1.3) fRad = 1.3;
+
+        scrX[pi] = pX[pi] * toPx;
+        scrY[pi] = pY[pi] * toPx;
+        scrR[pi] = fRad;
+
+        if (falpha >= 0.44) {
+          var bl = brightBatchLen[fHueIdx];
+          if (bl < HUE_MAX_BATCH) {
+            brightBatch[fHueIdx][bl] = pi;
+            brightBatchLen[fHueIdx] = bl + 1;
+          }
+          if (fp2 < 0.22 || (fpf & F_GLOW_BIG) !== 0 || fRad >= 4.2) {
+            coreIdx[coreLen++] = pi;
+          }
+        } else {
+          var dl = dimBatchLen[fHueIdx];
+          if (dl < HUE_MAX_BATCH) {
+            dimBatch[fHueIdx][dl] = pi;
+            dimBatchLen[fHueIdx] = dl + 1;
+          }
+        }
       }
 
-      var sizeFactor = (pf & F_GLOW_BIG) ? 1.38 : 1.0;
-      var rad = pSize[pi] * sizeFactor * (1.0 - p * 0.32) * toPx;
-      if (rad < 1.2) rad = 1.2;
+      // Layer 1 & 2: soft outer halo + saturated mid body (1 fill() each per hue!)
+      var TWO_PI = 6.283185;
+      for (h = 0; h < NUM_HUES; h++) {
+        var bCountH = brightBatchLen[h];
+        if (bCountH > 0) {
+          var bArr = brightBatch[h];
+          ctx.fillStyle = fillStyles[h];
 
-      var sx = pX[pi] * toPx;
-      var sy = pY[pi] * toPx;
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(glowSprites[drawHue], sx - rad, sy - rad, rad * 2, rad * 2);
+          ctx.globalAlpha = 0.22;
+          ctx.beginPath();
+          for (bi = 0; bi < bCountH; bi++) {
+            idx = bArr[bi];
+            var bx1 = scrX[idx], by1 = scrY[idx], br1 = scrR[idx] * 1.18;
+            ctx.moveTo(bx1 + br1, by1);
+            ctx.arc(bx1, by1, br1, 0, TWO_PI);
+          }
+          ctx.fill();
 
-      if (p < 0.15 || ((pf & F_GLOW_BIG) !== 0 && p < 0.55)) {
-        var cr = rad * 0.52;
-        ctx.globalAlpha = alpha * (p < 0.15 ? 0.85 : 0.46);
-        ctx.drawImage(coreSprite, sx - cr, sy - cr, cr * 2, cr * 2);
+          ctx.globalAlpha = 0.68;
+          ctx.beginPath();
+          for (bi = 0; bi < bCountH; bi++) {
+            idx = bArr[bi];
+            var bx2 = scrX[idx], by2 = scrY[idx], br2 = scrR[idx] * 0.56;
+            ctx.moveTo(bx2 + br2, by2);
+            ctx.arc(bx2, by2, br2, 0, TWO_PI);
+          }
+          ctx.fill();
+        }
+
+        var dCountH = dimBatchLen[h];
+        if (dCountH > 0) {
+          var dArr = dimBatch[h];
+          ctx.fillStyle = fillStyles[h];
+          ctx.globalAlpha = 0.26;
+          ctx.beginPath();
+          for (bi = 0; bi < dCountH; bi++) {
+            idx = dArr[bi];
+            var dx1 = scrX[idx], dy1 = scrY[idx], dr1 = scrR[idx] * 0.72;
+            ctx.moveTo(dx1 + dr1, dy1);
+            ctx.arc(dx1, dy1, dr1, 0, TWO_PI);
+          }
+          ctx.fill();
+        }
+      }
+
+      // Layer 3: single batched white-hot core pass across all bright stars!
+      if (coreLen > 0) {
+        ctx.fillStyle = coreHex;
+        ctx.globalAlpha = 0.88;
+        ctx.beginPath();
+        for (bi = 0; bi < coreLen; bi++) {
+          idx = coreIdx[bi];
+          var cx1 = scrX[idx], cy1 = scrY[idx], cr1 = scrR[idx] * 0.26;
+          if (cr1 < 1.0) cr1 = 1.0;
+          ctx.moveTo(cx1 + cr1, cy1);
+          ctx.arc(cx1, cy1, cr1, 0, TWO_PI);
+        }
+        ctx.fill();
+      }
+    } else {
+      for (pi = 0; pi < pCount; pi++) {
+        var p = pAge[pi] / pLife[pi];
+        var pf = pFlags[pi];
+
+        var alpha;
+        if (p < 0.08) alpha = 0.75 + (p / 0.08) * 0.25;
+        else if (p < 0.66) alpha = 1.0 - (p - 0.08) * 0.24;
+        else alpha = Math.max(0, 1.0 - (p - 0.66) / 0.34) * 0.86;
+
+        // Distinct Slow Strobe (1.5-3.0 Hz, ~40% duty) vs Fast Glitter (6-14 Hz)
+        if ((pf & F_SLOW_STROBE) !== 0 && p > 0.14) {
+          var sw = Math.sin(pAge[pi] * 14.5 + pPhase[pi]); // ~2.3 Hz
+          if (sw < 0.28) continue; // crisp ON/OFF pulse (~40% duty)
+          alpha = Math.min(1, alpha * 1.28);
+        } else if ((pf & F_GLITTER) !== 0 && p > 0.12) {
+          var gw = Math.sin(pAge[pi] * 58 + pPhase[pi]); // ~9.2 Hz
+          if (gw < 0.05) continue;
+          if (gw > 0.65) alpha = Math.min(1, alpha * 1.22);
+        } else if (p > 0.60) {
+          alpha *= 0.70 + 0.30 * Math.sin(pAge[pi] * 30 + pPhase[pi]);
+        }
+        if (alpha < 0.04) continue;
+
+        var drawHue = pHue[pi];
+        if ((pf & F_COLOR_CHG) !== 0 && p > 0.44 && pHue2[pi] < NUM_HUES) {
+          drawHue = pHue2[pi];
+        } else if (p > 0.74 && (pf & F_EMBER_KEEP) !== 0) {
+          drawHue = H_EMBER;
+        }
+
+        var sizeFactor = (pf & F_GLOW_BIG) ? 1.38 : 1.0;
+        var rad = pSize[pi] * sizeFactor * (1.0 - p * 0.32) * toPx;
+        if (rad < 1.2) rad = 1.2;
+
+        var sx = pX[pi] * toPx;
+        var sy = pY[pi] * toPx;
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(glowSprites[drawHue], sx - rad, sy - rad, rad * 2, rad * 2);
+
+        if (p < 0.15 || ((pf & F_GLOW_BIG) !== 0 && p < 0.55)) {
+          var cr = rad * 0.52;
+          ctx.globalAlpha = alpha * (p < 0.15 ? 0.85 : 0.46);
+          ctx.drawImage(coreSprite, sx - cr, sy - cr, cr * 2, cr * 2);
+        }
       }
     }
 
@@ -2125,31 +2283,53 @@
   function updateAdaptiveQuality(rawDt) {
     if (isHidden || rawDt > 0.25) return;
 
+    // Fast starting-tier probe in first ~1.5s: switch weak TVs immediately
+    // into zero-drawImage-overhead batched 3-ring additive halo mode!
+    if (qualityMode === 'auto' && !probeDone) {
+      probeTime += rawDt;
+      probeFrames++;
+      if (rawDt > 0.032) probeSlow++;
+      if (probeSlow >= 3 || (probeTime >= 1.2 && probeFrames / probeTime < 50)) {
+        fastGlowMode = true;
+        probeDone = true;
+        budgetRatio = Math.min(budgetRatio, 0.50);
+        if (adaptiveScale > 0.75) {
+          adaptiveScale = 0.75;
+          applyCanvasSize(true);
+        }
+      } else if (probeTime >= 2.0) {
+        probeDone = true;
+      }
+    }
+
     fpsAccumTime += rawDt;
     fpsAccumFrames++;
-    if (fpsAccumTime >= 1.5) {
+    if (fpsAccumTime >= 1.0) {
       var measFps = fpsAccumFrames / fpsAccumTime;
-      fpsSmoothed = fpsSmoothed * 0.45 + measFps * 0.55;
+      fpsSmoothed = fpsSmoothed * 0.40 + measFps * 0.60;
       fpsAccumTime = 0;
       fpsAccumFrames = 0;
 
       if (qualityMode === 'auto') {
-        if (fpsSmoothed < 46) {
+        if (fpsSmoothed < 50) {
           goodWindows = 0;
-          var changed = false;
-          if (adaptiveScale > 0.50) {
-            adaptiveScale = Math.max(0.50, Math.round((adaptiveScale - 0.08) * 100) / 100);
-            changed = true;
+          if (!fastGlowMode) {
+            fastGlowMode = true;
+            budgetRatio = Math.min(budgetRatio, 0.55);
+          } else if (budgetRatio > 0.20) {
+            budgetRatio = Math.max(0.20, budgetRatio - 0.14);
           }
-          if (budgetRatio > 0.42) {
-            budgetRatio = Math.max(0.42, budgetRatio - 0.14);
+          if (fpsSmoothed < 45 && adaptiveScale > 0.50) {
+            adaptiveScale = Math.max(0.50, Math.round((adaptiveScale - 0.10) * 100) / 100);
+            applyCanvasSize(true);
           }
-          if (changed) applyCanvasSize(true);
-        } else if (fpsSmoothed > 56.5) {
+        } else if (fpsSmoothed > 57) {
           goodWindows++;
           if (goodWindows >= 2) {
             goodWindows = 0;
-            if (budgetRatio < 1.0) budgetRatio = Math.min(1.0, budgetRatio + 0.12);
+            if (budgetRatio < (fastGlowMode ? 0.85 : 1.0)) {
+              budgetRatio = Math.min(fastGlowMode ? 0.85 : 1.0, budgetRatio + 0.10);
+            }
             if (adaptiveScale < 1.0) {
               adaptiveScale = Math.min(1.0, Math.round((adaptiveScale + 0.05) * 100) / 100);
               applyCanvasSize(true);
@@ -2199,8 +2379,11 @@
     stepParticles(dt);
     stepFlashesAndSmoke(dt);
 
-    for (var ci = 0; ci < crkCount; ci++) {
-      emit('crackle', { x: crkX[ci], count: Math.min(32, crkN[ci]) });
+    if (crkCount > 0) {
+      nextCrackleEmit = simTime + (finaleActive ? 0.28 : 0.45);
+      for (var ci = 0; ci < crkCount; ci++) {
+        emit('crackle', { x: crkX[ci], count: Math.min(28, crkN[ci]) });
+      }
     }
 
     renderFrame(dt);
@@ -2226,6 +2409,11 @@
       if (!glowSprites) buildSprites();
       adaptiveScale = 1.0;
       budgetRatio = 1.0;
+      fastGlowMode = false;
+      probeFrames = 0;
+      probeTime = 0;
+      probeSlow = 0;
+      probeDone = false;
       applyCanvasSize(false);
 
       if (!resizeBound && root.addEventListener) {
@@ -2282,6 +2470,7 @@
       sCount = 0;
       nCount = 0;
       crkCount = 0;
+      nextCrackleEmit = 0;
       horizonGlowAlpha = 0;
       finaleActive = false;
       for (var i = 0; i < MAX_DELAYED; i++) dActive[i] = 0;
