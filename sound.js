@@ -1,5 +1,5 @@
 function effects(){
- let ac,bus,gain,recording,noise,volume=1,duckUntil=0
+ let ac,bus,gain,recording,noise,volume=1
  const showers=[]
  function crackles(count,pop){
   const rate=24000,buffer=ac.createBuffer(1,2*rate,rate)
@@ -76,7 +76,6 @@ function effects(){
   sparks.start(time)
  }
  return {
-  get duck(){return ac&&ac.currentTime<duckUntil},
   enable,get sound(){return !!ac&&ac.state==='running'},get volume(){return volume},
   set(level){volume=level;if(gain)gain.gain.setTargetAtTime(level,ac.currentTime,.04)},
   launch(x,large){
@@ -100,7 +99,6 @@ function effects(){
     return
    }
    const large=k===6||r>=.205
-   if(large)duckUntil=t+(k===6?1.65:.73)
    if(recording)wave(x,t,3.05,v*1.95,k===6?.76:large?.82+Math.random()*.14:1+Math.random()*.2,1,'recording')
    wave(x,t,.78,v*.74,112,39,'tone');wave(x,t,.35,v*.82,5800,210)
    if(large){

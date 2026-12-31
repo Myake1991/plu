@@ -15,21 +15,24 @@ function television(){
  const tv=$('tv');tv.hidden=false
  const audio=effects(),stage=theater($('view'),audio),shot=stage.schedule
  const music=new Audio()
- music.preload='none'
+ music.preload='auto'
  music.src='show.mp3?v=2570c'
- let musicWanted=false,fade=1,mix=.265
+ const mix=.265
+ const defaultHint=$('hint').textContent
  music.volume=audio.volume*mix
  function playMusic(){
-  if(!paired||!musicWanted||!music.paused)return
+  if(!music.paused)return
   const start=music.play()
-  if(start)start.catch(err=>{if(err.name==='NotAllowedError')note('กด OK ที่ทีวีเพื่อเปิดเพลงและเสียงพลุ',8000)})
+  if(start)start.catch(err=>{
+   if(err.name!=='NotAllowedError'||!music.paused)return
+   if(mode==='idle')label($('hint'),'กด OK บนรีโมตทีวีเพื่อเปิดเพลงและเสียงพลุ')
+   else note('กด OK ที่ทีวีเพื่อเปิดเพลงและเสียงพลุ',8000)
+  })
  }
- function setFade(factor){
-  if(fade===factor)return
-  fade=factor
-  music.volume=audio.volume*mix*fade
+ music.onplaying=()=>{
+  label($('hint'),defaultHint)
+  if(!enabled)audio.enable()
  }
- music.onended=()=>{musicWanted=false}
  music.onerror=()=>note('เปิดเพลงไม่ได้ โปรดตรวจสอบอินเทอร์เน็ต')
  const now=()=>performance.now()/1000
  let mode='idle',since=now(),paired=false,waiting=true,enabled=false,pattern=0,next=0,toastTimer
@@ -104,10 +107,7 @@ function television(){
   mode=m;since=now();next=0;pattern=0
   tv.classList.toggle('playing',m!=='idle')
   stage.clear()
-  setFade(1)
-  musicWanted=m!=='manual'&&m!=='idle'
-  if(musicWanted)playMusic()
-  else music.pause()
+  if(m!=='manual'&&m!=='idle')playMusic()
   burstAt=Infinity
   if(m==='count'||m==='newyear')celebration(m==='count'?20:4.65)
   if(m==='finale')finale()
@@ -130,16 +130,17 @@ function television(){
   if(e.key!=='Enter'&&e.keyCode!==13&&e.key!==' ')return
   e.preventDefault()
   if(e.repeat)return
-  if(mode==='idle'||!enabled)start()
+  if(mode==='idle'&&music.paused)wake()
+  else if(mode==='idle'||!enabled)start()
   else if(!paired)change('idle')
   else {audio.enable();playMusic();note('ควบคุมการแสดงจากมือถือได้เลย')}
  })
  function process(event){
-  if(event.action==='volume'){audio.set(event.level);music.volume=event.level*mix*fade}
+  if(event.action==='volume'){audio.set(event.level);music.volume=event.level*mix}
   else if(event.action==='fire'){
    const x=.08+.84*event.x
    const inShow=mode==='newyear'||mode==='count'||mode==='finale'
-   if(mode==='manual'&&!musicWanted){setFade(1);musicWanted=true;playMusic()}
+   if(mode==='manual'&&music.ended)playMusic()
    shot(0,x,.18+.4*event.y,(inShow?.125:.166)+Math.random()*.085,event.kind,event.kind===2?0:rand(6),.86,true)
   }else change(event.action)
  }
@@ -149,7 +150,7 @@ function television(){
   let send,challenge=randomID(),previous=''
   function update(){
    if(!send||!paired)return
-   send({mode,sound:audio.sound&&(!musicWanted||!music.paused),volume:audio.volume,challenge,
+   send({mode,sound:audio.sound&&(music.ended||!music.paused),volume:audio.volume,challenge,
     left:mode==='count'?Math.max(0,Math.ceil(20-now()+since)):0})
   }
   function handle(msg){
@@ -158,7 +159,7 @@ function television(){
      paired=true;waiting=false
      $('qr').textContent=''
      if(mode==='idle')change('auto')
-     else {musicWanted=true;playMusic()}
+     else playMusic()
      note(audio.sound?'เชื่อมต่อมือถือแล้ว':'เชื่อมต่อแล้ว · กด OK ที่ทีวีเพื่อเปิดเสียง',6500)
     }
     update();return
@@ -183,6 +184,7 @@ function television(){
   setInterval(()=>{previous=challenge;challenge=randomID();update()},3000)
   setInterval(()=>{if(mode==='count'&&paired)update()},650)
  }
+ playMusic()
  connect().catch(()=>label($('joinTitle'),'ไม่สามารถจับคู่ได้ กรุณาเปิดผ่าน HTTPS'))
  function frame(){
   const t=now(),elapsed=t-since
@@ -218,16 +220,9 @@ function television(){
   }
   $('count').classList.toggle('show',mode==='count')
   const age=t-burstAt
-  const target=audio.duck?.105:.265
-  if(Math.abs(mix-target)>.002){
-   mix+=(target-mix)*(audio.duck?.26:.065)
-   music.volume=audio.volume*mix*fade
-  }
   $('bloom').classList.toggle('show',age>=0&&age<1.7)
-  if(age>30.8)setFade(Math.max(0,(33.6-age)/2.8))
   if(age>=33.6){
    stage.clear();mode='manual';burstAt=Infinity
-   musicWanted=false;music.pause()
   }
   if(mode==='finale'&&elapsed>21)change('auto')
   if(wordCloud&&t-wordStart>7)wordCloud=null
