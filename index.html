@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#060914"><title>มายพลุ · พลุริมแม่น้ำ</title>
-<link rel="icon" href="data:,"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css?v=2570c"></head>
+<link rel="icon" href="data:,"><meta name="referrer" content="no-referrer"><link rel="stylesheet" href="style.css?v=2570e"></head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
  <symbol id="logo" viewBox="0 0 44 44"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M22 39Q22 4 3 17M22 39Q22 2 40 17M22 39Q16 19 2 28M22 39Q27 19 42 28M22 39V9M11 8l-2-3m24 3 2-3M22 4V2M5 21l-2 1m36-1 2 1"/></g></symbol>
@@ -15,10 +15,11 @@
   <h1>พลุริมแม่น้ำ</h1>
   <div class="pair">
    <div id="qr" aria-label="QR สำหรับรีโมต"></div>
-   <div><strong id="joinTitle">สแกนเพื่อควบคุม</strong><p id="joinNote">ใช้กล้องมือถือสแกน QR<br>เพื่อเปิดรีโมตส่วนตัว</p></div>
+   <div><strong id="joinTitle">สแกนเพื่อควบคุม</strong><p id="joinNote">สแกนครั้งเดียว แล้วบันทึกลิงก์<br>ไว้เปิดรีโมตครั้งต่อไป</p></div>
   </div>
   <button id="start"><svg><use href="#play"/></svg>เริ่มชมพร้อมเสียง</button>
   <p id="hint">กด OK บนรีโมตทีวีเพื่อเล่นอัตโนมัติ</p>
+  <button id="resetRoom">กด ↑ 3 ครั้งเพื่อเปลี่ยน QR</button>
  </section>
  <div id="count" aria-live="polite"></div>
  <div id="bloom"></div>
@@ -29,7 +30,9 @@
  <dialog id="invitePanel" aria-labelledby="inviteTitle">
   <h2 id="inviteTitle">สแกนเพื่อเล่นด้วยกัน</h2>
   <div id="inviteQR"></div>
-  <p>ทุกเครื่องที่สแกนจะควบคุมจอได้<br>รีเฟรชทีวีเพื่อยกเลิกรีโมตทั้งหมด</p>
+  <p id="saveHint">บันทึกลิงก์นี้ไว้เปิดรีโมตครั้งต่อไป</p>
+  <button id="copyLink">คัดลอกลิงก์รีโมต</button>
+  <p>ทุกคนที่มีลิงก์ควบคุมทีวีได้<br>กด ↑ 3 ครั้งบนรีโมตทีวีเพื่อเปลี่ยน QR</p>
   <button id="closeInvite">ปิด</button>
  </dialog>
  <p id="info" role="status">กำลังเชื่อมต่อกับทีวี</p>
@@ -43,7 +46,10 @@
  <div class="switches"><button id="auto"><svg><use href="#play"/></svg><span>เล่นอัตโนมัติ</span></button><button id="timerBtn"><svg><use href="#timer"/></svg><span>นับถอยหลัง 20 วิ</span></button></div>
  <button id="finale"><svg><use href="#logo"/></svg><span>พลุชุดใหญ่</span></button>
  <button id="newyear"><svg><use href="#logo"/></svg><span>พลุปีใหม่ 2570</span></button>
- <div id="sound"><svg><use href="#vol"/></svg><input id="volume" type="range" min="0" max="100" value="100" aria-label="ระดับเสียง"><span id="value">100%</span></div>
+ <div id="sound">
+  <label for="volume">เสียงพลุ</label><input id="volume" type="range" min="0" max="100" value="100"><output id="volumeValue" for="volume">100%</output>
+  <label for="musicVolume">เสียงเพลง</label><input id="musicVolume" type="range" min="0" max="100" value="27"><output id="musicVolumeValue" for="musicVolume">27%</output>
+ </div>
  <p id="soundNote">กด OK ที่ทีวีหนึ่งครั้งเพื่อเปิดเสียง</p>
  </div>
 </main>
@@ -51,7 +57,7 @@
 <script src="qr.js?v=2570c"></script>
 <script src='formation.js?v=2570c'></script>
 <script src='gpu.js?v=2570c'></script>
-<script src="art.js?v=2570c"></script>
-<script src="sound.js?v=2570d"></script>
+<script src="art.js?v=2570e"></script>
+<script src="sound.js?v=2570e"></script>
 <script src="channel.js?v=2570c"></script>
-<script src="app.js?v=2570d"></script></body></html>
+<script src="app.js?v=2570e"></script></body></html>

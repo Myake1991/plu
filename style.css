@@ -30,6 +30,7 @@ main{animation:enter .55s ease-out}
 #start,#finale{background:var(--gold);color:#211406}
 #start{margin-top:1.85em;height:3.05em;padding:0 1.55em;font-size:1.03em;border-radius:2em}
 #hint{margin-top:1em;font-size:.82em}
+#resetRoom{background:transparent;color:#bbc4d6;font-size:.78em;font-weight:400;padding:.48em 0}
 #tv.playing #welcome{visibility:hidden;opacity:0;pointer-events:none}
 #tv.playing{cursor:none}
 #notice,#count{position:absolute;left:50%;transform:translate(-50%,-50%);pointer-events:none;opacity:0;text-align:center;transition:opacity .6s ease;text-shadow:0 2px 10px #000,0 0 22px #000}
@@ -43,7 +44,7 @@ main{animation:enter .55s ease-out}
 #count.change{animation:tick .42s ease-out}
 @keyframes tick{from{opacity:0;transform:translate(-50%,-50%) scale(.93)}}
 #phone{max-width:520px;margin:auto;padding:calc(16px + env(safe-area-inset-top)) 20px calc(16px + env(safe-area-inset-bottom))}
-header,.line,#sound{display:flex;align-items:center;justify-content:space-between}
+header,.line{display:flex;align-items:center;justify-content:space-between}
 header{height:44px;margin-bottom:16px}
 #invite{font-size:.9rem;min-height:42px;padding:0 12px;color:var(--gold)}
 #invitePanel{width:min(90vw,360px);color:#fff8ee;background:#101729;border:1px solid #35435d;text-align:center;border-radius:16px;padding:22px;transition:opacity var(--t),transform var(--t);opacity:0;transform:translateY(10px)}
@@ -51,7 +52,8 @@ header{height:44px;margin-bottom:16px}
 #invitePanel.visible,#invitePanel.visible::backdrop{opacity:1;transform:translateY(0)}
 #inviteQR img{width:min(64vw,240px);height:auto;border-radius:10px;display:block;margin:18px auto;image-rendering:pixelated}
 #invitePanel p{font-size:1rem;color:#ced9ef}
-#closeInvite{width:100%;height:45px;margin-top:17px}
+#copyLink,#closeInvite{width:100%;height:45px;margin-top:15px}
+#copyLink{margin-bottom:16px;background:var(--gold);color:#211406}
 #sendWords{display:flex;gap:8px;margin-bottom:13px}
 #words{width:0;min-width:0;flex:1;background:#10182a;color:inherit;border:1px solid #394765;border-radius:12px;padding:10px 12px;font:inherit;transition:border-color var(--t),box-shadow var(--t)}
 #words:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px #ffcf8922}
@@ -60,7 +62,7 @@ header{height:44px;margin-bottom:16px}
 #receipt{color:#ffdc93;opacity:0;max-height:0;transition:opacity var(--t),max-height var(--t);font-size:.92rem;overflow:hidden}
 #receipt:not(:empty){opacity:1;max-height:50px}
 @media(max-width:355px){header .brand{font-size:1.02rem}#invite{padding:0 7px}#online{font-size:.8rem}}
-#online,#mode,#soundNote,#value{font-size:.9rem;color:#b8c3d9}
+#online,#mode,#soundNote,#sound output{font-size:.9rem;color:#b8c3d9}
 #online:before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;background:var(--gold);border-radius:50%;transition:background var(--t)}
 #online.ok:before{background:#60dab5}
 #info{color:var(--gold);transition:opacity var(--t),max-height var(--t);max-height:120px;overflow:hidden}
@@ -83,9 +85,10 @@ h2{font-size:1.22rem;line-height:1.6}
 #newyear{width:100%;margin-top:10px;min-height:56px;background:var(--gold);color:#211406;font-size:1.1rem}
 #newyear.active{background:#392937;color:var(--gold);box-shadow:inset 0 0 0 1.5px var(--gold)}
 @media(max-height:780px){#pad{height:18vh}#kinds{margin:8px 0 10px}.switches button,#newyear,#finale{min-height:49px}}
-#sound{gap:16px;margin-top:16px}
-#sound input{flex:1;min-width:40px;accent-color:var(--gold);height:36px}
-#value{width:42px;text-align:right}
+#sound{display:grid;grid-template-columns:auto 1fr 42px;align-items:center;column-gap:12px;margin-top:12px}
+#sound input{width:100%;margin:0;accent-color:var(--gold);height:42px}
+#sound output{text-align:right;font-variant-numeric:tabular-nums}
+#sound #musicVolume{accent-color:#8edaff}
 #soundNote{text-align:center;margin-top:8px;transition:opacity var(--t)}
 @media(max-aspect-ratio:1/1){#welcome{font-size:clamp(14px,4vw,24px);padding:18vh 6vw 0;background:linear-gradient(0deg,#03061245,#030612ba 40%,transparent 85%)}#welcome h1{font-size:2.65em}#qr{width:7.2em;height:7.2em}}
 @media(max-height:520px) and (min-aspect-ratio:1/1){#welcome{font-size:3vh;padding-bottom:0}}

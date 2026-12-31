@@ -166,10 +166,14 @@ function theater(canvas,audio){
    pixels[i+2]+=points[n+4]*power
   }
  }
- let shots=[],queue=[]
+ let shots=[],queue=[],lastExtra=-Infinity
  function schedule(delay,x,y,size,kind,color,flight=1.24,extra=false){
-  if(extra&&queue.filter(q=>q.extra).length>=8)return
-  queue.push({start:performance.now()/1000+delay,x,y,size,kind,color,flight,extra})
+  const start=performance.now()/1000+delay
+  if(extra&&delay===0){
+   if(start-lastExtra<.1)return
+   lastExtra=start
+  }
+  queue.push({start,x,y,size,kind,color,flight,extra})
  }
  function ignite(q,t){
   const {x,y,size,kind,color,flight}=q
@@ -314,7 +318,11 @@ function theater(canvas,audio){
   last=t
   queue=queue.filter(q=>{if(q.start>t)return true;if(t-q.start<2)ignite(q,t);return false})
   let extras=0
-  for(let i=shots.length-1;i>=0;i--)if(shots[i].extra&&++extras>8)shots.splice(i,1)
+  // Retire only spent shells. Removing airborne ones also cancels their explosion.
+  for(let i=shots.length-1;i>=0;i--){
+   const q=shots[i]
+   if(q.extra&&q.boom&&!q.fade&&++extras>4)q.fade=t
+  }
   shots=shots.filter(q=>t-q.start<q.flight+(q.kind===6?6.3:q.kind===2?5:q.size<.13?3.3:3.7)&&q.opacity>0)
   for(const q of shots){
    const age=t-q.start-q.flight
@@ -324,7 +332,7 @@ function theater(canvas,audio){
    const target=behind&&!q.extra&&q.kind!==6 ? .14 : 1
    q.opacity+=(target-q.opacity)*Math.min(1,dt*5)
    if(!q.boom&&age>=0){
-    if(age<.35)audio.boom(q.x,q.size,q.kind)
+    if(age<.8)audio.boom(q.x,q.size,q.kind)
     q.boom=true
    }
   }

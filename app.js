@@ -17,9 +17,8 @@ function television(){
  const music=new Audio()
  music.preload='auto'
  music.src='show.mp3?v=2570c'
- const mix=.265
  const defaultHint=$('hint').textContent
- music.volume=audio.volume*mix
+ music.volume=.27
  function playMusic(){
   if(!music.paused)return
   const start=music.play()
@@ -119,6 +118,22 @@ function television(){
   if(!paired&&waiting)note('กด OK อีกครั้งเพื่อแสดง QR',5000)
   else note('เปิดเสียงแล้ว',1600)
  }
+ const roomKey='myplu.tv.invite'
+ let resets=0,resetAt=0
+ function resetRoom(){
+  if(now()-resetAt>5)resets=0
+  resetAt=now()
+  if(++resets<3){
+   note('กด ↑ อีก '+(3-resets)+' ครั้งเพื่อเปลี่ยน QR และยกเลิกรีโมตทั้งหมด',5000)
+   return
+  }
+  try{localStorage.removeItem(roomKey)}catch(e){}
+  location.reload()
+ }
+ $('resetRoom').onclick=resetRoom
+ window.addEventListener('storage',e=>{
+  if(e.key===roomKey&&e.newValue===null)location.reload()
+ })
  $('start').onclick=start
  $('view').onclick=e=>{
   if(mode==='idle')return
@@ -127,16 +142,23 @@ function television(){
   if(mode==='manual')shot(0,e.clientX/innerWidth,.18+.4*e.clientY/innerHeight,.2,rand(6),rand(6))
  }
  document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowUp'||e.keyCode===38){
+   e.preventDefault()
+   if(!e.repeat)resetRoom()
+   return
+  }
   if(e.key!=='Enter'&&e.keyCode!==13&&e.key!==' ')return
   e.preventDefault()
   if(e.repeat)return
+  if(e.target===$('resetRoom')){resetRoom();return}
   if(mode==='idle'&&music.paused)wake()
   else if(mode==='idle'||!enabled)start()
   else if(!paired)change('idle')
   else {audio.enable();playMusic();note('ควบคุมการแสดงจากมือถือได้เลย')}
  })
  function process(event){
-  if(event.action==='volume'){audio.set(event.level);music.volume=event.level*mix}
+  if(event.action==='volume')audio.set(event.level)
+  else if(event.action==='musicVolume')music.volume=event.level
   else if(event.action==='fire'){
    const x=.08+.84*event.x
    const inShow=mode==='newyear'||mode==='count'||mode==='finale'
@@ -145,12 +167,18 @@ function television(){
   }else change(event.action)
  }
  async function connect(){
-  const invite=randomID()
+  let invite=randomID(),fixed=false
+  try{
+   const saved=localStorage.getItem(roomKey)
+   if(/^[a-f0-9]{32}$/.test(saved))invite=saved
+   else localStorage.setItem(roomKey,invite)
+   fixed=true
+  }catch(e){label($('joinNote'),'ทีวีบันทึกลิงก์ไม่ได้ ต้องสแกนใหม่เมื่อเปิดอีกครั้ง')}
   showQR($('qr'),invite)
   let send,challenge=randomID(),previous=''
   function update(){
    if(!send||!paired)return
-   send({mode,sound:audio.sound&&(music.ended||!music.paused),volume:audio.volume,challenge,
+   send({mode,sound:audio.sound&&(music.ended||!music.paused),volume:audio.volume,musicVolume:music.volume,fixed,challenge,
     left:mode==='count'?Math.max(0,Math.ceil(20-now()+since)):0})
   }
   function handle(msg){
@@ -173,9 +201,9 @@ function television(){
     send({receipt:msg.token,position})
     return
    }
-   if(msg.type!=='cmd'||!['volume','fire','auto','manual','count','finale','newyear'].includes(msg.action))return
+   if(msg.type!=='cmd'||!['volume','musicVolume','fire','auto','manual','count','finale','newyear'].includes(msg.action))return
    const unit=n=>Number.isFinite(n)&&n>=0&&n<=1
-   if(msg.action==='volume'&&!unit(msg.level))return
+   if((msg.action==='volume'||msg.action==='musicVolume')&&!unit(msg.level))return
    if(msg.action==='fire'&&(!unit(msg.x)||!unit(msg.y)||!Number.isInteger(msg.kind)||msg.kind<0||msg.kind>5))return
    process(msg)
    if(msg.action!=='fire')update()
@@ -253,7 +281,8 @@ function remote(invite){
  $('closeInvite').onclick=closePanel
  panel.oncancel=e=>{e.preventDefault();closePanel()}
  panel.onclick=e=>{if(e.target===panel)closePanel()}
- let kind=0,mode='',joined=false,live=false,drag=false,sent=0
+ let kind=0,mode='',joined=false,live=false
+ const sliders=['volume','musicVolume'],sent={},drag={}
  const names=['ช่อดาว','ดอกไม้','ม่านทอง','ดาวเสาร์','ระยิบ','วงซ้อน']
  const colors=['#ff9386','#72ceff','#ffcb78','#cc9aff','#6ce5be','#ff9667']
  names.forEach((name,i)=>{
@@ -291,8 +320,11 @@ function remote(invite){
    label($(el).querySelector('span'),mode===k?(k==='count'?'ยกเลิก '+r.left+' วิ':'หยุดเล่น'):txt)
   }
   $('soundNote').style.opacity=r.sound?'0':'1'
-  if(!drag&&Number.isFinite(r.volume)&&Date.now()-sent>1200){
-   $('volume').value=Math.round(r.volume*100);label($('value'),$('volume').value+'%')
+  label($('saveHint'),r.fixed?'บันทึกลิงก์นี้ไว้เปิดรีโมตครั้งต่อไป':'ทีวีบันทึกลิงก์ไม่ได้ ต้องสแกนใหม่เมื่อเปิดอีกครั้ง')
+  for(const key of sliders){
+   if(drag[key]||!Number.isFinite(r[key])||Date.now()-sent[key]<1200)continue
+   $(key).value=Math.round(r[key]*100)
+   label($(key+'Value'),$(key).value+'%')
   }
  }
  let channelSend,challenge,lastSeen=0,token,receiptTimer
@@ -326,8 +358,27 @@ function remote(invite){
   send('fire',{kind,x,y});const dot=document.createElement('i')
   dot.style.left=x*100+'%';dot.style.top=y*100+'%';$('pad').appendChild(dot);setTimeout(()=>dot.remove(),760)
  }
- $('volume').oninput=()=>{drag=true;$('value').textContent=$('volume').value+'%'}
- $('volume').onchange=()=>{drag=false;sent=Date.now();send('volume',{level:Number($('volume').value)/100})}
+ for(const key of sliders){
+  const slider=$(key)
+  function adjust(){
+   sent[key]=Date.now()
+   send(key,{level:Number(slider.value)/100})
+  }
+  slider.oninput=()=>{
+   drag[key]=true
+   $(key+'Value').textContent=slider.value+'%'
+   if(!sent[key]||Date.now()-sent[key]>140)adjust()
+  }
+  slider.onchange=()=>{drag[key]=false;adjust()}
+  slider.onblur=slider.onpointercancel=()=>{drag[key]=false}
+ }
+ $('copyLink').onclick=async()=>{
+  try{
+   await navigator.clipboard.writeText(location.href)
+   label($('copyLink'),'คัดลอกแล้ว')
+   setTimeout(()=>label($('copyLink'),'คัดลอกลิงก์รีโมต'),2200)
+  }catch(e){label($('saveHint'),'กดเมนู browser แล้วเลือกบันทึกบุ๊กมาร์ก')}
+ }
  for(const [el,k] of [['auto','auto'],['timerBtn','count'],['finale','finale'],['newyear','newyear']])$(el).onclick=()=>send(mode===k?'manual':k)
  status(false,'กำลังเชื่อมต่อกับทีวี')
  function receive(r){
@@ -350,7 +401,7 @@ function remote(invite){
  const opened=Date.now()
  setInterval(()=>{
   const elapsed=Date.now()-(lastSeen||opened)
-  if(elapsed>7500)status(false,'กำลังเชื่อมต่ออีกครั้ง หากรีเฟรชทีวีแล้ว ให้สแกน QR ใหม่')
+  if(elapsed>7500)status(false,'กำลังรอทีวี หากเปลี่ยน QR แล้วให้สแกนใหม่')
   if(!joined||elapsed>4600)hello()
  },1000)
 }
