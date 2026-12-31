@@ -16,9 +16,9 @@ function television(){
  const audio=effects(),stage=theater($('view'),audio),shot=stage.schedule
  const music=new Audio()
  music.preload='none'
- music.src='show.mp3'
- music.volume=audio.volume*.44
- let musicWanted=false,fade=1
+ music.src='show.mp3?v=2570c'
+ let musicWanted=false,fade=1,mix=.265
+ music.volume=audio.volume*mix
  function playMusic(){
   if(!paired||!musicWanted||!music.paused)return
   const start=music.play()
@@ -27,7 +27,7 @@ function television(){
  function setFade(factor){
   if(fade===factor)return
   fade=factor
-  music.volume=audio.volume*.44*fade
+  music.volume=audio.volume*mix*fade
  }
  music.onended=()=>{musicWanted=false}
  music.onerror=()=>note('เปิดเพลงไม่ได้ โปรดตรวจสอบอินเทอร์เน็ต')
@@ -135,7 +135,7 @@ function television(){
   else {audio.enable();playMusic();note('ควบคุมการแสดงจากมือถือได้เลย')}
  })
  function process(event){
-  if(event.action==='volume'){audio.set(event.level);music.volume=event.level*.44*fade}
+  if(event.action==='volume'){audio.set(event.level);music.volume=event.level*mix*fade}
   else if(event.action==='fire'){
    const x=.08+.84*event.x
    const inShow=mode==='newyear'||mode==='count'||mode==='finale'
@@ -218,6 +218,11 @@ function television(){
   }
   $('count').classList.toggle('show',mode==='count')
   const age=t-burstAt
+  const target=audio.duck?.105:.265
+  if(Math.abs(mix-target)>.002){
+   mix+=(target-mix)*(audio.duck?.26:.065)
+   music.volume=audio.volume*mix*fade
+  }
   $('bloom').classList.toggle('show',age>=0&&age<1.7)
   if(age>30.8)setFade(Math.max(0,(33.6-age)/2.8))
   if(age>=33.6){
